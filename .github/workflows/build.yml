@@ -1,26 +1,27 @@
 name: Build launcher
 on: workflow_dispatch
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Get project zip
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build
         run: |
-          gh release download src -R ${{ github.repository }} -p "*.zip" -O src.zip
-          Expand-Archive src.zip -DestinationPath .
-      - name: Set version
-        run: |
-          $f = "launcher/Program.cs"
-          (Get-Content $f -Raw) -replace 'AppVersion = "1\.0\.4"', 'AppVersion = "1.0.6"' | Set-Content $f -Encoding utf8
-      - run: dotnet publish launcher/Impulsum16.csproj -c Release -r win-x64 --self-contained true -o build
+          Get-ChildItem -Filter *.zip | ForEach-Object { Expand-Archive $_.FullName -DestinationPath . -Force }
+          $p = Get-ChildItem -Recurse -Filter Impulsum16.csproj | Select-Object -First 1
+          if (-not $p) { Write-Host "::error::Impulsum16.csproj is not in the repo"; exit 1 }
+          $root = $p.Directory.Parent.FullName
+          foreach ($f in "LocalFUT16.csproj","AppPaths.cs","appsettings.json","orig_gos2015.bin","certs/leaf.pfx","certs/ca-modulus.bin","fut_assets") {
+            if (-not (Test-Path "$root/$f")) { Write-Host "::error::Missing: $f"; exit 1 }
+          }
+          $cs = "$($p.DirectoryName)/Program.cs"
+          (Get-Content $cs -Raw) -replace 'AppVersion = "1\.0\.4"', 'AppVersion = "1.0.6"' | Set-Content $cs -Encoding utf8
+          dotnet publish $p.FullName -c Release -r win-x64 --self-contained true -o build
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: Impulsum16
